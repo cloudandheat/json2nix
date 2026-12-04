@@ -31,10 +31,19 @@ export def "to nix" [
     --tabs (-t): number # specify indentation tab quantity
     --strip-outer-bracket # strip the brackets of the outermost list or attribute set, so the result can be pasted verbatim into an existing list / attrset
     --prefix: list<string> = []
-    --path-notation (-p) # Use path notation if an attribute set only contains a single value
+    --path-notation (-p) # Use path notation if an attribute set only contains a single value (default)
+    --no-path-notation # Don't use path notation if an attribute set only contains a single value
     --force-path-depth: number = 0 # Force path notation until depth
     ]: any -> string {
     let value = $in
+
+    if $path_notation {
+        print -e "Note: --path-notation / -p is the default behavior and merely retained for backwards compatibility. Setting it doesn't do anything."
+    }
+
+    if $path_notation and $no_path_notation {
+        error make --unspanned {msg: "Conflicting arguments --path-notation and --no-path-notation given."}
+    }
 
     let list_sep = if ($raw) {" "} else {"\n"}
     let attr_sep = if ($raw) {""} else {"\n"}
@@ -47,7 +56,7 @@ export def "to nix" [
     let attr_rbrac = if ($strip_outer_bracket) {""} else {"}"}
 
     let to_nix = {|prefix, strip=false, force_path=0|
-         to nix --raw=$raw --indent=$indent --tabs=$tabs --path-notation=$path_notation --strip-outer-bracket=$strip --prefix=$prefix --force-path-depth=$force_path
+         to nix --raw=$raw --indent=$indent --tabs=$tabs --no-path-notation=$no_path_notation --strip-outer-bracket=$strip --prefix=$prefix --force-path-depth=$force_path
     }
 
     let indentation = (match [$raw, $indent, $tabs, $strip_outer_bracket] {
@@ -72,7 +81,7 @@ export def "to nix" [
 
         record => (
             $value | transpose k v | each {|it|
-                if ( (($it.v | describe -d | get type) == "record") and (($force_path_depth > 0) or ($path_notation and ($it.v | transpose | length) == 1))) {
+                if ( (($it.v | describe -d | get type) == "record") and (($force_path_depth > 0) or ((not $no_path_notation) and ($it.v | transpose | length) == 1))) {
                     $it.v | do $to_nix ($prefix | append $it.k) true ([0 ($force_path_depth - 1)] | math max)
                 } else {
                     $"($prefix | append $it.k | each {|k| $k | escape_key} | str join ".")($attr_eq_sep)=($attr_eq_sep)($it.v | do $to_nix []);"
